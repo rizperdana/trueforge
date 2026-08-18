@@ -222,10 +222,28 @@ async def _get_tool(server: str, tool_name: str) -> Tool | None:
 
 
 def _is_destructive(tool: Tool) -> bool:
+    """Whether a tool is destructive per MCP annotations — fail safe.
+
+    The MCP spec defaults `destructiveHint` to true unless the server says
+    otherwise, so an unannotated tool (or one with no hints set) is treated as
+    destructive and pushed to the direct-call approval flow. Field names vary
+    by SDK version: camelCase (`destructiveHint`/`readOnlyHint`) before mcp 2.0,
+    snake_case (`destructive_hint`/`read_only_hint`) from 2.0 — read both.
+    """
     annotations = tool.annotations
     if annotations is None:
-        return False
-    return bool(annotations.destructiveHint) or (not annotations.readOnlyHint and annotations.readOnlyHint is not None)
+        return True
+    destructive = getattr(annotations, "destructive_hint", None)
+    if destructive is None:
+        destructive = getattr(annotations, "destructiveHint", None)
+    read_only = getattr(annotations, "read_only_hint", None)
+    if read_only is None:
+        read_only = getattr(annotations, "readOnlyHint", None)
+    if destructive is not None:
+        return bool(destructive)
+    if read_only is not None:
+        return not bool(read_only)
+    return True
 
 async def _ensure_non_destructive(server: str, tool_name: str) -> None:
     tool = await _get_tool(server, tool_name)
